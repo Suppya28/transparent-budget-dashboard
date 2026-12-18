@@ -36,7 +36,7 @@ router.post('/', verifyToken, async (req, res) => {
       title,
       amount: Number(amount),
       category,
-      submittedBy: req.user.name,
+      submittedBy: req.user.id,
       status:
         req.user.role === 'manager' || req.user.role === 'admin'
           ? 'approved'
