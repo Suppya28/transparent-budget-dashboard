@@ -12,10 +12,10 @@ const expenseSchema = new mongoose.Schema(
       default: 'Miscellaneous',
     },
     status: {
-      type: String,
-      enum: ['pending', 'approved', 'rejected'],
-      default: 'pending',
-    },
+  type: String,
+  enum: ['pending', 'approved', 'rejected'],
+  default: 'pending'
+},
     rejectionReason: { type: String, default: '' },
   },
   { timestamps: true }

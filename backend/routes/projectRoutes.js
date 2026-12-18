@@ -2,7 +2,7 @@ const express = require('express');
 const Project = require('../models/Project');
 const Expense = require('../models/Expense');
 const Task = require('../models/Task');
-const { protect, authorize } = require('../middleware/authMiddleware');
+const { protect, authorize } = require('../middleware/auth');
 
 const router = express.Router();
 

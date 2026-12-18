@@ -8,10 +8,10 @@ const projectSchema = new mongoose.Schema(
     manager: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     teamMembers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     status: {
-      type: String,
-      enum: ['Planning', 'Active', 'Completed'],
-      default: 'Active',
-    },
+  type: String,
+  enum: ['pending', 'approved', 'rejected'],
+  default: 'pending'
+},
   },
   { timestamps: true }
 );

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from './services/api';
+import Login from './pages/Login';
 import {
   LogOut,
   Plus,
@@ -9,6 +10,8 @@ import {
   Receipt,
   CheckCircle,
   XCircle,
+  Trash2,
+  Pencil,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -22,16 +25,20 @@ import {
 } from 'recharts';
 
 export default function App() {
-  const [user, setUser] = useState(JSON.parse(localStorage.getItem('user')) || null);
-  const [email, setEmail] = useState('admin@test.com');
-  const [password, setPassword] = useState('password123');
-  const [error, setError] = useState('');
+  const [user, setUser] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('user')) || null;
+    } catch {
+      return null;
+    }
+  });
 
   // Projects state
   const [projects, setProjects] = useState([]);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [totalBudget, setTotalBudget] = useState('');
+  const [editingProjectId, setEditingProjectId] = useState(null);
 
   // Expenses state
   const [expenses, setExpenses] = useState([]);
@@ -39,6 +46,9 @@ export default function App() {
   const [expTitle, setExpTitle] = useState('');
   const [expAmount, setExpAmount] = useState('');
   const [expCategory, setExpCategory] = useState('Equipment');
+  const [editingExpenseId, setEditingExpenseId] = useState(null);
+
+  const isManager = user?.role === 'manager' || user?.role === 'admin';
 
   const fetchData = async () => {
     try {
@@ -60,19 +70,6 @@ export default function App() {
     if (user) fetchData();
   }, [user]);
 
-  const handleLogin = async (e) => {
-    e.preventDefault();
-    setError('');
-    try {
-      const { data } = await api.post('/auth/login', { email, password });
-      localStorage.setItem('token', data.token);
-      localStorage.setItem('user', JSON.stringify(data));
-      setUser(data);
-    } catch (err) {
-      setError(err.response?.data?.message || 'Login failed');
-    }
-  };
-
   const handleLogout = () => {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
@@ -81,37 +78,100 @@ export default function App() {
     setExpenses([]);
   };
 
-  const handleCreateProject = async (e) => {
+  // --- PROJECT HANDLERS (Manager Only) ---
+  const handleSaveProject = async (e) => {
     e.preventDefault();
     try {
-      await api.post('/projects', {
+      const payload = {
         name,
         description,
         totalBudget: Number(totalBudget),
-      });
+      };
+
+      if (editingProjectId) {
+        await api.put(`/projects/${editingProjectId}`, payload);
+        setEditingProjectId(null);
+      } else {
+        await api.post('/projects', payload);
+      }
+
       setName('');
       setDescription('');
       setTotalBudget('');
       fetchData();
     } catch (err) {
-      alert(err.response?.data?.message || 'Could not create project');
+      alert(err.response?.data?.message || 'Could not save project');
     }
   };
 
-  const handleSubmitExpense = async (e) => {
+  const handleEditProject = (project) => {
+    setEditingProjectId(project._id);
+    setName(project.name);
+    setDescription(project.description || '');
+    setTotalBudget(project.totalBudget);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleDeleteProject = async (id) => {
+    if (!window.confirm('Are you sure you want to delete this project?')) return;
+    try {
+      await api.delete(`/projects/${id}`);
+      fetchData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Could not delete project');
+    }
+  };
+
+  const handleProjectStatus = async (id, status) => {
+    try {
+      await api.patch(`/projects/${id}/status`, { status });
+      fetchData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Could not update project status');
+    }
+  };
+
+  // --- EXPENSE HANDLERS ---
+  const handleSaveExpense = async (e) => {
     e.preventDefault();
     try {
-      await api.post('/expenses', {
+      const payload = {
         project: expProject,
         title: expTitle,
         amount: Number(expAmount),
         category: expCategory,
-      });
+      };
+
+      if (editingExpenseId) {
+        await api.put(`/expenses/${editingExpenseId}`, payload);
+        setEditingExpenseId(null);
+      } else {
+        await api.post('/expenses', payload);
+      }
+
       setExpTitle('');
       setExpAmount('');
       fetchData();
     } catch (err) {
-      alert(err.response?.data?.message || 'Could not submit expense');
+      alert(err.response?.data?.message || 'Could not save expense');
+    }
+  };
+
+  const handleEditExpense = (exp) => {
+    setEditingExpenseId(exp._id);
+    setExpProject(exp.project?._id || exp.project || '');
+    setExpTitle(exp.title);
+    setExpAmount(exp.amount);
+    setExpCategory(exp.category || 'Equipment');
+  };
+
+  const handleDeleteExpense = async (id) => {
+    if (!window.confirm('Delete this expense?')) return;
+    try {
+      await api.delete(`/expenses/${id}`);
+      fetchData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Could not delete expense');
     }
   };
 
@@ -130,56 +190,18 @@ export default function App() {
     }
   };
 
-  // --- LOGIN SCREEN ---
+  // --- LOGIN / REGISTER SCREEN ---
   if (!user) {
-    return (
-      <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
-        <div className="bg-white p-8 rounded-xl shadow-md w-full max-w-md">
-          <h1 className="text-2xl font-bold text-slate-800 mb-2">Transparent Budget</h1>
-          <p className="text-sm text-slate-500 mb-6">Sign in to manage projects & budgets</p>
-
-          {error && <div className="bg-red-50 text-red-600 p-3 rounded-lg text-sm mb-4">{error}</div>}
-
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Email</label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Password</label>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                required
-              />
-            </div>
-            <button
-              type="submit"
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 rounded-lg transition"
-            >
-              Sign In
-            </button>
-          </form>
-        </div>
-      </div>
-    );
+    return <Login onLogin={(loggedInUser) => setUser(loggedInUser)} />;
   }
 
   // --- DASHBOARD SCREEN ---
-  const totalBudgetAll = projects.reduce((sum, p) => sum + p.totalBudget, 0);
+  const totalBudgetAll = projects.reduce((sum, p) => sum + (p.totalBudget || 0), 0);
   const totalApprovedAll = projects.reduce((sum, p) => sum + (p.approvedExpenses || 0), 0);
 
   const chartData = projects.map((p) => ({
     name: p.name.length > 15 ? p.name.slice(0, 15) + '…' : p.name,
-    Budget: p.totalBudget,
+    Budget: p.totalBudget || 0,
     Approved: p.approvedExpenses || 0,
   }));
 
@@ -190,7 +212,8 @@ export default function App() {
         <div>
           <h1 className="text-xl font-bold text-slate-800">Transparent Budget Dashboard</h1>
           <p className="text-xs text-slate-500">
-            Logged in as <span className="font-semibold">{user.name}</span> ({user.role})
+            Logged in as <span className="font-semibold">{user.name}</span> (
+            <span className="capitalize">{user.role}</span>)
           </p>
         </div>
         <button
@@ -205,24 +228,34 @@ export default function App() {
         {/* Summary Cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="bg-white p-5 rounded-xl border border-slate-200 flex items-center gap-4">
-            <div className="p-3 bg-blue-50 text-blue-600 rounded-lg"><FolderKanban size={24} /></div>
+            <div className="p-3 bg-blue-50 text-blue-600 rounded-lg">
+              <FolderKanban size={24} />
+            </div>
             <div>
               <p className="text-sm text-slate-500">Total Projects</p>
               <p className="text-2xl font-bold text-slate-800">{projects.length}</p>
             </div>
           </div>
           <div className="bg-white p-5 rounded-xl border border-slate-200 flex items-center gap-4">
-            <div className="p-3 bg-emerald-50 text-emerald-600 rounded-lg"><Wallet size={24} /></div>
+            <div className="p-3 bg-emerald-50 text-emerald-600 rounded-lg">
+              <Wallet size={24} />
+            </div>
             <div>
               <p className="text-sm text-slate-500">Total Approved Budget</p>
-              <p className="text-2xl font-bold text-slate-800">₹{totalBudgetAll.toLocaleString()}</p>
+              <p className="text-2xl font-bold text-slate-800">
+                ₹{totalBudgetAll.toLocaleString()}
+              </p>
             </div>
           </div>
           <div className="bg-white p-5 rounded-xl border border-slate-200 flex items-center gap-4">
-            <div className="p-3 bg-amber-50 text-amber-600 rounded-lg"><TrendingUp size={24} /></div>
+            <div className="p-3 bg-amber-50 text-amber-600 rounded-lg">
+              <TrendingUp size={24} />
+            </div>
             <div>
               <p className="text-sm text-slate-500">Approved Expenses</p>
-              <p className="text-2xl font-bold text-slate-800">₹{totalApprovedAll.toLocaleString()}</p>
+              <p className="text-2xl font-bold text-slate-800">
+                ₹{totalApprovedAll.toLocaleString()}
+              </p>
             </div>
           </div>
         </div>
@@ -249,12 +282,31 @@ export default function App() {
           </div>
         )}
 
-        {/* Create Project Form (Admin & Manager only) */}
-        {(user.role === 'admin' || user.role === 'manager') && (
-          <form onSubmit={handleCreateProject} className="bg-white p-5 rounded-xl border border-slate-200">
-            <h2 className="text-base font-semibold text-slate-800 mb-4 flex items-center gap-2">
-              <Plus size={18} /> Add New Project
-            </h2>
+        {/* Create / Edit Project Form (Manager Only) */}
+        {isManager && (
+          <form
+            onSubmit={handleSaveProject}
+            className="bg-white p-5 rounded-xl border border-slate-200"
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-base font-semibold text-slate-800 flex items-center gap-2">
+                <Plus size={18} /> {editingProjectId ? 'Edit Project' : 'Add New Project'}
+              </h2>
+              {editingProjectId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingProjectId(null);
+                    setName('');
+                    setDescription('');
+                    setTotalBudget('');
+                  }}
+                  className="text-xs text-slate-500 hover:text-slate-700 underline"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
               <input
                 type="text"
@@ -283,7 +335,7 @@ export default function App() {
                 type="submit"
                 className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg px-4 py-2"
               >
-                Create Project
+                {editingProjectId ? 'Update Project' : 'Create Project'}
               </button>
             </div>
           </form>
@@ -291,57 +343,131 @@ export default function App() {
 
         {/* Projects List */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {projects.map((project) => (
-            <div key={project._id} className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
-              <div className="flex justify-between items-start">
-                <div>
-                  <h3 className="font-bold text-slate-800 text-lg">{project.name}</h3>
-                  <p className="text-sm text-slate-500">{project.description || 'No description'}</p>
-                </div>
-                <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-blue-50 text-blue-700">
-                  {project.status}
-                </span>
-              </div>
+          {projects.map((project) => {
+            const approved = project.approvedExpenses || 0;
+            const remaining =
+              project.remainingBudget ?? (project.totalBudget || 0) - approved;
+            const utilization = project.budgetUtilization || 0;
 
-              <div className="grid grid-cols-3 gap-2 text-sm pt-2 border-t border-slate-100">
-                <div>
-                  <p className="text-slate-400 text-xs">Budget</p>
-                  <p className="font-semibold text-slate-700">₹{project.totalBudget.toLocaleString()}</p>
+            return (
+              <div
+                key={project._id}
+                className="bg-white p-5 rounded-xl border border-slate-200 space-y-3"
+              >
+                <div className="flex justify-between items-start gap-2">
+                  <div>
+                    <h3 className="font-bold text-slate-800 text-lg">{project.name}</h3>
+                    <p className="text-sm text-slate-500">
+                      {project.description || 'No description'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 capitalize">
+                      {project.status || 'active'}
+                    </span>
+                    {isManager && (
+                      <>
+                        <button
+                          onClick={() => handleEditProject(project)}
+                          title="Edit Project"
+                          className="p-1.5 text-slate-500 hover:text-blue-600 rounded-md hover:bg-blue-50"
+                        >
+                          <Pencil size={15} />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteProject(project._id)}
+                          title="Delete Project"
+                          className="p-1.5 text-slate-500 hover:text-red-600 rounded-md hover:bg-red-50"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
-                <div>
-                  <p className="text-slate-400 text-xs">Approved</p>
-                  <p className="font-semibold text-emerald-600">₹{project.approvedExpenses.toLocaleString()}</p>
-                </div>
-                <div>
-                  <p className="text-slate-400 text-xs">Remaining</p>
-                  <p className="font-semibold text-slate-700">₹{project.remainingBudget.toLocaleString()}</p>
-                </div>
-              </div>
 
-              <div>
-                <div className="flex justify-between text-xs text-slate-500 mb-1">
-                  <span>Budget Utilization</span>
-                  <span>{project.budgetUtilization}%</span>
+                {isManager && project.status === 'pending' && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      onClick={() => handleProjectStatus(project._id, 'approved')}
+                      className="flex items-center gap-1 text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-2.5 py-1 rounded-md font-medium"
+                    >
+                      <CheckCircle size={14} /> Approve Project
+                    </button>
+                    <button
+                      onClick={() => handleProjectStatus(project._id, 'rejected')}
+                      className="flex items-center gap-1 text-xs bg-red-50 hover:bg-red-100 text-red-700 px-2.5 py-1 rounded-md font-medium"
+                    >
+                      <XCircle size={14} /> Reject Project
+                    </button>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-3 gap-2 text-sm pt-2 border-t border-slate-100">
+                  <div>
+                    <p className="text-slate-400 text-xs">Budget</p>
+                    <p className="font-semibold text-slate-700">
+                      ₹{(project.totalBudget || 0).toLocaleString()}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-slate-400 text-xs">Approved</p>
+                    <p className="font-semibold text-emerald-600">
+                      ₹{approved.toLocaleString()}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-slate-400 text-xs">Remaining</p>
+                    <p className="font-semibold text-slate-700">
+                      ₹{remaining.toLocaleString()}
+                    </p>
+                  </div>
                 </div>
-                <div className="w-full bg-slate-100 rounded-full h-2">
-                  <div
-                    className={`h-2 rounded-full ${
-                      project.budgetUtilization > 85 ? 'bg-red-500' : 'bg-blue-600'
-                    }`}
-                    style={{ width: `${Math.min(project.budgetUtilization, 100)}%` }}
-                  />
+
+                <div>
+                  <div className="flex justify-between text-xs text-slate-500 mb-1">
+                    <span>Budget Utilization</span>
+                    <span>{utilization}%</span>
+                  </div>
+                  <div className="w-full bg-slate-100 rounded-full h-2">
+                    <div
+                      className={`h-2 rounded-full ${
+                        utilization > 85 ? 'bg-red-500' : 'bg-blue-600'
+                      }`}
+                      style={{ width: `${Math.min(utilization, 100)}%` }}
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
-        {/* Submit Expense Form */}
+        {/* Submit / Edit Expense Form (Both Manager & Team Member) */}
         {projects.length > 0 && (
-          <form onSubmit={handleSubmitExpense} className="bg-white p-5 rounded-xl border border-slate-200">
-            <h2 className="text-base font-semibold text-slate-800 mb-4 flex items-center gap-2">
-              <Receipt size={18} /> Submit Expense Request
-            </h2>
+          <form
+            onSubmit={handleSaveExpense}
+            className="bg-white p-5 rounded-xl border border-slate-200"
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-base font-semibold text-slate-800 flex items-center gap-2">
+                <Receipt size={18} />{' '}
+                {editingExpenseId ? 'Edit Expense' : 'Submit Expense Request'}
+              </h2>
+              {editingExpenseId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingExpenseId(null);
+                    setExpTitle('');
+                    setExpAmount('');
+                  }}
+                  className="text-xs text-slate-500 hover:text-slate-700 underline"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
               <select
                 value={expProject}
@@ -350,7 +476,9 @@ export default function App() {
                 required
               >
                 {projects.map((p) => (
-                  <option key={p._id} value={p._id}>{p.name}</option>
+                  <option key={p._id} value={p._id}>
+                    {p.name}
+                  </option>
                 ))}
               </select>
               <input
@@ -385,7 +513,7 @@ export default function App() {
                 type="submit"
                 className="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-lg px-4 py-2"
               >
-                Submit Expense
+                {editingExpenseId ? 'Update Expense' : 'Submit Expense'}
               </button>
             </div>
           </form>
@@ -405,9 +533,7 @@ export default function App() {
                   <th className="py-2 pr-4">Category</th>
                   <th className="py-2 pr-4">Amount</th>
                   <th className="py-2 pr-4">Status</th>
-                  {(user.role === 'admin' || user.role === 'manager') && (
-                    <th className="py-2">Actions</th>
-                  )}
+                  {isManager && <th className="py-2">Actions</th>}
                 </tr>
               </thead>
               <tbody>
@@ -416,12 +542,18 @@ export default function App() {
                     <td className="py-3 pr-4 font-medium text-slate-800">
                       {exp.title}
                       {exp.rejectionReason && (
-                        <p className="text-xs text-red-500 font-normal">Reason: {exp.rejectionReason}</p>
+                        <p className="text-xs text-red-500 font-normal">
+                          Reason: {exp.rejectionReason}
+                        </p>
                       )}
                     </td>
-                    <td className="py-3 pr-4 text-slate-600">{exp.project?.name || 'N/A'}</td>
+                    <td className="py-3 pr-4 text-slate-600">
+                      {exp.project?.name || 'N/A'}
+                    </td>
                     <td className="py-3 pr-4 text-slate-600">{exp.category}</td>
-                    <td className="py-3 pr-4 font-semibold text-slate-800">₹{exp.amount.toLocaleString()}</td>
+                    <td className="py-3 pr-4 font-semibold text-slate-800">
+                      ₹{(exp.amount || 0).toLocaleString()}
+                    </td>
                     <td className="py-3 pr-4">
                       <span
                         className={`text-xs font-medium px-2.5 py-1 rounded-full capitalize ${
@@ -435,26 +567,40 @@ export default function App() {
                         {exp.status}
                       </span>
                     </td>
-                    {(user.role === 'admin' || user.role === 'manager') && (
+                    {isManager && (
                       <td className="py-3">
-                        {exp.status === 'pending' ? (
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => handleExpenseAction(exp._id, 'approved')}
-                              className="flex items-center gap-1 text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-2.5 py-1 rounded-md font-medium"
-                            >
-                              <CheckCircle size={14} /> Approve
-                            </button>
-                            <button
-                              onClick={() => handleExpenseAction(exp._id, 'rejected')}
-                              className="flex items-center gap-1 text-xs bg-red-50 hover:bg-red-100 text-red-700 px-2.5 py-1 rounded-md font-medium"
-                            >
-                              <XCircle size={14} /> Reject
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-slate-400">Processed</span>
-                        )}
+                        <div className="flex items-center gap-2">
+                          {exp.status === 'pending' && (
+                            <>
+                              <button
+                                onClick={() => handleExpenseAction(exp._id, 'approved')}
+                                className="flex items-center gap-1 text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-2.5 py-1 rounded-md font-medium"
+                              >
+                                <CheckCircle size={14} /> Approve
+                              </button>
+                              <button
+                                onClick={() => handleExpenseAction(exp._id, 'rejected')}
+                                className="flex items-center gap-1 text-xs bg-red-50 hover:bg-red-100 text-red-700 px-2.5 py-1 rounded-md font-medium"
+                              >
+                                <XCircle size={14} /> Reject
+                              </button>
+                            </>
+                          )}
+                          <button
+                            onClick={() => handleEditExpense(exp)}
+                            title="Edit Expense"
+                            className="p-1.5 text-slate-500 hover:text-blue-600 rounded-md hover:bg-blue-50"
+                          >
+                            <Pencil size={15} />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteExpense(exp._id)}
+                            title="Delete Expense"
+                            className="p-1.5 text-slate-500 hover:text-red-600 rounded-md hover:bg-red-50"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
                       </td>
                     )}
                   </tr>
