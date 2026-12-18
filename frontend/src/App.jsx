@@ -39,6 +39,7 @@ export default function App() {
   const [description, setDescription] = useState('');
   const [totalBudget, setTotalBudget] = useState('');
   const [editingProjectId, setEditingProjectId] = useState(null);
+  const [memberEmails, setMemberEmails] = useState({});
 
   // Expenses state
   const [expenses, setExpenses] = useState([]);
@@ -119,6 +120,18 @@ export default function App() {
       fetchData();
     } catch (err) {
       alert(err.response?.data?.message || 'Could not delete project');
+    }
+  };
+
+  const handleAddMember = async (projectId) => {
+    const email = memberEmails[projectId];
+    if (!email) return;
+    try {
+      await api.post(`/projects/${projectId}/members`, { email });
+      setMemberEmails((prev) => ({ ...prev, [projectId]: '' }));
+      fetchData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Could not add team member');
     }
   };
 
@@ -437,6 +450,40 @@ export default function App() {
                       style={{ width: `${Math.min(utilization, 100)}%` }}
                     />
                   </div>
+                </div>
+
+                {/* Team Members Section */}
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <p className="text-xs font-medium text-slate-500">
+                    Team Members:{' '}
+                    {project.members?.length > 0
+                      ? project.members.map((m) => m.email).join(', ')
+                      : 'None added yet'}
+                  </p>
+
+                  {isManager && (
+                    <div className="flex gap-2">
+                      <input
+                        type="email"
+                        placeholder="Add member by email"
+                        value={memberEmails[project._id] || ''}
+                        onChange={(e) =>
+                          setMemberEmails((prev) => ({
+                            ...prev,
+                            [project._id]: e.target.value,
+                          }))
+                        }
+                        className="flex-1 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleAddMember(project._id)}
+                        className="bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium px-3 py-1.5 rounded-lg"
+                      >
+                        Add Member
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             );

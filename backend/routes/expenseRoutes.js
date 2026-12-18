@@ -1,97 +1,95 @@
 const express = require('express');
 const Expense = require('../models/Expense');
 const Project = require('../models/Project');
-const { protect, authorize } = require('../middleware/auth');
+const { verifyToken, isManager } = require('../middleware/auth');
 
 const router = express.Router();
 
-// POST /api/expenses (Submit a new expense request)
-// POST /api/expenses (Submit a new expense request)
-router.post('/', protect, authorize('admin', 'manager', 'member'), async (req, res) => {
+// GET expenses ONLY for projects this user belongs to
+router.get('/', verifyToken, async (req, res) => {
   try {
-    const { project, title, amount, category } = req.body;
+    const projectQuery =
+      req.user.role === 'manager' || req.user.role === 'admin'
+        ? { manager: req.user.id }
+        : { members: req.user.id };
 
-    if (!project || !title || !amount || amount <= 0) {
-      return res.status(400).json({ message: 'Valid project, title, and positive amount are required' });
-    }
+    const userProjects = await Project.find(projectQuery).select('_id');
+    const projectIds = userProjects.map((p) => p._id);
 
-    const projectExists = await Project.findById(project);
-    if (!projectExists) {
-      return res.status(404).json({ message: 'Project not found' });
-    }
-
-    const expense = await Expense.create({
-      project,
-      submittedBy: req.user._id,
-      title,
-      amount,
-      category: category || 'Miscellaneous',
-      status: 'pending',
-    });
-
-    res.status(201).json(expense);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-});
-
-// GET /api/expenses (List expenses)
-router.get('/', protect, async (req, res) => {
-  try {
-    const filter = req.user.role === 'member' ? { submittedBy: req.user._id } : {};
-    const expenses = await Expense.find(filter)
-      .populate('project', 'name totalBudget')
-      .populate('submittedBy', 'name email')
+    const expenses = await Expense.find({ project: { $in: projectIds } })
+      .populate('project', 'name')
       .sort({ createdAt: -1 });
 
     res.json(expenses);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+  } catch (err) {
+    res.status(500).json({ message: 'Failed to load expenses', error: err.message });
   }
 });
 
-// PATCH /api/expenses/:id/status (Approve or Reject - Admin & Manager only)
-router.patch('/:id/status', protect, authorize('admin', 'manager'), async (req, res) => {
+// ADD expense (Manager & assigned Team Member)
+router.post('/', verifyToken, async (req, res) => {
+  try {
+    const { project, title, amount, category } = req.body;
+
+    const expense = await Expense.create({
+      project,
+      title,
+      amount: Number(amount),
+      category,
+      submittedBy: req.user.name,
+      status:
+        req.user.role === 'manager' || req.user.role === 'admin'
+          ? 'approved'
+          : 'pending',
+    });
+
+    res.status(201).json(expense);
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+// APPROVE / REJECT expense (Manager only)
+router.patch('/:id/status', verifyToken, isManager, async (req, res) => {
   try {
     const { status, rejectionReason } = req.body;
+    const updated = await Expense.findByIdAndUpdate(
+      req.params.id,
+      { status, rejectionReason: rejectionReason || '' },
+      { new: true }
+    );
+    res.json(updated);
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
 
-    if (!['approved', 'rejected'].includes(status)) {
-      return res.status(400).json({ message: "Status must be 'approved' or 'rejected'" });
-    }
+// UPDATE expense (Manager only)
+router.put('/:id', verifyToken, isManager, async (req, res) => {
+  try {
+    const updated = await Expense.findByIdAndUpdate(
+      req.params.id,
+      {
+        project: req.body.project,
+        title: req.body.title,
+        amount: Number(req.body.amount),
+        category: req.body.category,
+      },
+      { new: true }
+    );
+    res.json(updated);
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
 
-    if (status === 'rejected' && !rejectionReason) {
-      return res.status(400).json({ message: 'Rejection reason is required when rejecting an expense' });
-    }
-
-    const expense = await Expense.findById(req.params.id);
-    if (!expense) {
-      return res.status(404).json({ message: 'Expense not found' });
-    }
-
-    if (expense.status !== 'pending') {
-      return res.status(400).json({ message: `Expense is already ${expense.status}` });
-    }
-
-    // Check remaining budget before approving
-    if (status === 'approved') {
-      const project = await Project.findById(expense.project);
-      const approvedList = await Expense.find({ project: expense.project, status: 'approved' });
-      const totalApproved = approvedList.reduce((sum, e) => sum + e.amount, 0);
-
-      if (totalApproved + expense.amount > project.totalBudget) {
-        return res.status(400).json({
-          message: 'Approving this expense would exceed the project total budget',
-        });
-      }
-    }
-
-    expense.status = status;
-    expense.rejectionReason = status === 'rejected' ? rejectionReason : '';
-    await expense.save();
-
-    res.json(expense);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+// DELETE expense (Manager only)
+router.delete('/:id', verifyToken, isManager, async (req, res) => {
+  try {
+    await Expense.findByIdAndDelete(req.params.id);
+    res.json({ message: 'Expense deleted.' });
+  } catch (err) {
+    res.status(500).json({ message: 'Failed to delete expense', error: err.message });
   }
 });
 

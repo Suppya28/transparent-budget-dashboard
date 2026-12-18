@@ -3,15 +3,24 @@ const mongoose = require('mongoose');
 const projectSchema = new mongoose.Schema(
   {
     name: { type: String, required: true },
-    description: { type: String },
+    description: { type: String, default: '' },
     totalBudget: { type: Number, required: true },
-    manager: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-    teamMembers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     status: {
-  type: String,
-  enum: ['pending', 'approved', 'rejected'],
-  default: 'pending'
-},
+      type: String,
+      enum: ['Active', 'pending', 'approved', 'rejected'],
+      default: 'approved',
+    },
+    manager: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+    },
+    members: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    ],
   },
   { timestamps: true }
 );
